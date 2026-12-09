@@ -1,0 +1,16 @@
+[component]
+name = "SigmaOS-equivs"
+tier = 2
+stability = "beta"
+language = "rust"
+description = "equivs-style metapackage .deb builder from a control file"
+upstream = []
+
+[contract]
+provides = ["sigmaos-equivs", "equivs"]
+depends_on = []
+
+[maturity]
+status = "Implemented"
+test_evidence = "cargo test; output verified with dpkg-deb -I/-c"
+next_milestone = "postinst/prerm maintainer scripts, multi-arch, xz compression"

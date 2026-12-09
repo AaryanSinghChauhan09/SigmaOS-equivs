@@ -1,0 +1,17 @@
+[package]
+name = "sigmaos-equivs"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "equivs-style metapackage .deb builder from a control file"
+
+[lib]
+name = "sigmaos_equivs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sigmaos-equivs"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1"
