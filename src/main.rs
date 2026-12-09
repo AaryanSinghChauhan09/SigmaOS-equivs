@@ -40,7 +40,7 @@ fn main() -> ExitCode {
             }
             let pkg = MetaPackage::from_control_file(&control, payload.as_deref())
                 .map_err(|e| e.to_string())?;
-            let deb = pkg.build();
+            let deb = pkg.build().map_err(|e| e.to_string())?;
             let dest = out.unwrap_or_else(|| PathBuf::from(format!("./{}", pkg.filename())));
             std::fs::write(&dest, &deb).map_err(|e| e.to_string())?;
             println!("wrote {} ({} bytes)", dest.display(), deb.len());

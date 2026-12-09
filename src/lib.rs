@@ -162,11 +162,32 @@ pub fn valid_arch(a: &str) -> bool {
 
 // ---------- tar writer ----------
 
-fn tar_header(name: &str, size: u64, mode: u32, mtime: u64) -> [u8; 512] {
+/// Split a path into (prefix, name) per POSIX ustar: name <= 100 bytes,
+/// prefix <= 155 bytes, split at a '/'. Returns Err when the path cannot
+/// be represented (longer than 255 bytes or no usable split point).
+fn split_ustar_name(name: &str) -> Result<(&str, &str), EquivError> {
+    if name.len() <= 100 {
+        return Ok(("", name));
+    }
+    for (i, _) in name.rmatch_indices('/') {
+        let suffix = &name[i + 1..];
+        if !suffix.is_empty() && suffix.len() <= 100 && i <= 155 {
+            return Ok((&name[..i], suffix));
+        }
+    }
+    Err(EquivError::InvalidField(format!(
+        "tar path too long or unsplittable: {name}"
+    )))
+}
+
+fn tar_header(name: &str, size: u64, mode: u32, mtime: u64) -> Result<[u8; 512], EquivError> {
     let mut h = [0u8; 512];
-    let n = name.as_bytes();
-    let nlen = n.len().min(100);
-    h[0..nlen].copy_from_slice(&n[..nlen]);
+    let (prefix, base) = split_ustar_name(name)?;
+    let n = base.as_bytes();
+    h[0..n.len()].copy_from_slice(n);
+    if !prefix.is_empty() {
+        h[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+    }
     // mode, uid, gid, size, mtime — octal ASCII, NUL/space terminated
     let fields: [(usize, usize, u64); 5] = [
         (100, 8, mode as u64),
@@ -182,8 +203,9 @@ fn tar_header(name: &str, size: u64, mode: u32, mtime: u64) -> [u8; 512] {
         h[off + sb.len()] = 0;
     }
     h[156] = b'0'; // regular file
-    h[257..262].copy_from_slice(b"ustar");
-    // checksum: sum of header bytes with chksum field as spaces
+    h[257..263].copy_from_slice(b"ustar\0");
+    h[263..265].copy_from_slice(b"00"); // POSIX ustar version
+                                        // checksum: sum of header bytes with chksum field as spaces
     for b in &mut h[148..156] {
         *b = b' ';
     }
@@ -192,20 +214,20 @@ fn tar_header(name: &str, size: u64, mode: u32, mtime: u64) -> [u8; 512] {
     h[148..154].copy_from_slice(cs.as_bytes());
     h[154] = 0;
     h[155] = b' ';
-    h
+    Ok(h)
 }
 
 /// Build an uncompressed tar archive from (name, data) pairs.
-pub fn build_tar(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub fn build_tar(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, EquivError> {
     let mut out = Vec::new();
     for (name, data) in files {
-        out.extend_from_slice(&tar_header(name, data.len() as u64, 0o644, 0));
+        out.extend_from_slice(&tar_header(name, data.len() as u64, 0o644, 0)?);
         out.extend_from_slice(data);
         let pad = (512 - (data.len() % 512)) % 512;
         out.extend(std::iter::repeat_n(0u8, pad));
     }
     out.extend(std::iter::repeat_n(0u8, 1024)); // two zero blocks = EOF
-    out
+    Ok(out)
 }
 
 fn gzip(data: &[u8]) -> Vec<u8> {
@@ -242,14 +264,17 @@ fn ar_member(out: &mut Vec<u8>, name: &str, data: &[u8]) {
 
 /// Assemble the final .deb: `!<arch>\n` + debian-binary + control.tar.gz
 /// + data.tar.gz.
-pub fn build_deb(control_text: &str, data_files: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub fn build_deb(
+    control_text: &str,
+    data_files: &[(String, Vec<u8>)],
+) -> Result<Vec<u8>, EquivError> {
     let mut out = b"!<arch>\n".to_vec();
     ar_member(&mut out, "debian-binary", b"2.0\n");
-    let ctrl_tar = build_tar(&[("./control".to_string(), control_text.as_bytes().to_vec())]);
+    let ctrl_tar = build_tar(&[("./control".to_string(), control_text.as_bytes().to_vec())])?;
     ar_member(&mut out, "control.tar.gz", &gzip(&ctrl_tar));
-    let data_tar = build_tar(data_files);
+    let data_tar = build_tar(data_files)?;
     ar_member(&mut out, "data.tar.gz", &gzip(&data_tar));
-    out
+    Ok(out)
 }
 
 // ---------- high-level ----------
@@ -291,7 +316,7 @@ impl MetaPackage {
     }
 
     /// Serialize the .deb archive bytes.
-    pub fn build(&self) -> Vec<u8> {
+    pub fn build(&self) -> Result<Vec<u8>, EquivError> {
         build_deb(&self.control.render(), &self.data_files)
     }
 
@@ -347,7 +372,7 @@ pub fn equivs_build(control_text: &str) -> Result<Vec<u8>, EquivError> {
         data_files: Vec::new(),
     };
     pkg.validate()?;
-    Ok(pkg.build())
+    pkg.build()
 }
 
 #[cfg(test)]
@@ -395,6 +420,25 @@ mod tests {
         // ar layout: global header 8 bytes, then members.
         assert_eq!(&deb[8..12], b"debi");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arrange_long_path_act_build_tar_assert_prefix_split() {
+        // >100-byte member names must use the ustar prefix field, not be
+        // silently truncated into colliding headers.
+        let deep = format!("./{}f", "d/".repeat(60));
+        assert!(deep.len() > 100);
+        let tar = build_tar(&[(deep.clone(), b"x".to_vec())]).unwrap();
+        let (prefix, name) = split_ustar_name(&deep).unwrap();
+        assert!(!prefix.is_empty());
+        assert!(name.len() <= 100 && prefix.len() <= 155);
+        assert_eq!(format!("{prefix}/{name}"), deep);
+        // header carries name at 0 and prefix at 345
+        assert_eq!(&tar[0..name.len()], name.as_bytes());
+        assert_eq!(&tar[345..345 + prefix.len()], prefix.as_bytes());
+        // unrepresentable path errors instead of corrupting
+        let huge = format!("./{}f", "d/".repeat(200));
+        assert!(build_tar(&[(huge, b"x".to_vec())]).is_err());
     }
 
     #[test]
