@@ -11,8 +11,8 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 - **Implementation:** Rust crate — 2 source file(s), ~485 LOC
 - **Language:** rust · **Maturity:** Implemented
 - **Tests:** `tests/` present · **CI workflows:** 0
-- **Last commit:** docs: add AI-AGENT-STATUS.md + tools-sigmaos.sh interconnect (13 minutes ago)
-- **Working tree:** 2 uncommitted change(s)
+- **Last commit:** chore: add .gitignore (2 hours ago)
+- **Working tree:** clean
 
 ## Connection status
 
