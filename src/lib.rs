@@ -133,6 +133,11 @@ pub fn valid_version(v: &str) -> bool {
     !rest.is_empty() && !rest.chars().any(|c| c.is_whitespace())
 }
 
+/// Multi-Arch field sanity per Debian Multi-Arch specification.
+pub fn valid_multi_arch(v: &str) -> bool {
+    matches!(v, "no" | "same" | "foreign" | "allowed")
+}
+
 /// Architecture field sanity: known arch or "all".
 pub fn valid_arch(a: &str) -> bool {
     matches!(
@@ -217,11 +222,20 @@ fn tar_header(name: &str, size: u64, mode: u32, mtime: u64) -> Result<[u8; 512],
     Ok(h)
 }
 
-/// Build an uncompressed tar archive from (name, data) pairs.
+/// Build an uncompressed tar archive from (name, data) pairs (0o644 mode).
 pub fn build_tar(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, EquivError> {
+    let with_modes: Vec<(String, Vec<u8>, u32)> = files
+        .iter()
+        .map(|(n, d)| (n.clone(), d.clone(), 0o644))
+        .collect();
+    build_tar_with_modes(&with_modes)
+}
+
+/// Build an uncompressed tar archive from (name, data, mode) tuples.
+pub fn build_tar_with_modes(files: &[(String, Vec<u8>, u32)]) -> Result<Vec<u8>, EquivError> {
     let mut out = Vec::new();
-    for (name, data) in files {
-        out.extend_from_slice(&tar_header(name, data.len() as u64, 0o644, 0)?);
+    for (name, data, mode) in files {
+        out.extend_from_slice(&tar_header(name, data.len() as u64, *mode, 0)?);
         out.extend_from_slice(data);
         let pad = (512 - (data.len() % 512)) % 512;
         out.extend(std::iter::repeat_n(0u8, pad));
@@ -268,9 +282,31 @@ pub fn build_deb(
     control_text: &str,
     data_files: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>, EquivError> {
+    build_deb_with_scripts(control_text, data_files, &[])
+}
+
+/// Assemble a `.deb` archive including Debian maintainer scripts (`0o755`).
+pub fn build_deb_with_scripts(
+    control_text: &str,
+    data_files: &[(String, Vec<u8>)],
+    scripts: &[(String, Vec<u8>)],
+) -> Result<Vec<u8>, EquivError> {
     let mut out = b"!<arch>\n".to_vec();
     ar_member(&mut out, "debian-binary", b"2.0\n");
-    let ctrl_tar = build_tar(&[("./control".to_string(), control_text.as_bytes().to_vec())])?;
+    let mut ctrl_entries = vec![(
+        "./control".to_string(),
+        control_text.as_bytes().to_vec(),
+        0o644u32,
+    )];
+    for (name, body) in scripts {
+        if !matches!(name.as_str(), "preinst" | "postinst" | "prerm" | "postrm") {
+            return Err(EquivError::InvalidField(format!(
+                "unsupported maintainer script: {name}"
+            )));
+        }
+        ctrl_entries.push((format!("./{name}"), body.clone(), 0o755));
+    }
+    let ctrl_tar = build_tar_with_modes(&ctrl_entries)?;
     ar_member(&mut out, "control.tar.gz", &gzip(&ctrl_tar));
     let data_tar = build_tar(data_files)?;
     ar_member(&mut out, "data.tar.gz", &gzip(&data_tar));
@@ -279,11 +315,12 @@ pub fn build_deb(
 
 // ---------- high-level ----------
 
-/// A metapackage spec: control fields + optional data files.
+/// A metapackage spec: control fields, optional data files, and maintainer scripts.
 #[derive(Debug)]
 pub struct MetaPackage {
     pub control: Control,
     pub data_files: Vec<(String, Vec<u8>)>,
+    pub maintainer_scripts: Vec<(String, Vec<u8>)>,
 }
 
 impl MetaPackage {
@@ -302,6 +339,11 @@ impl MetaPackage {
                 return Err(EquivError::InvalidField(format!("Architecture: {arch}")));
             }
         }
+        if let Some(ma) = self.control.get("Multi-Arch") {
+            if !valid_multi_arch(ma) {
+                return Err(EquivError::InvalidField(format!("Multi-Arch: {ma}")));
+            }
+        }
         self.control.require("Maintainer")?;
         self.control.require("Description")?;
         Ok(())
@@ -317,7 +359,11 @@ impl MetaPackage {
 
     /// Serialize the .deb archive bytes.
     pub fn build(&self) -> Result<Vec<u8>, EquivError> {
-        build_deb(&self.control.render(), &self.data_files)
+        build_deb_with_scripts(
+            &self.control.render(),
+            &self.data_files,
+            &self.maintainer_scripts,
+        )
     }
 
     /// Build from an equivs-style control file + optional payload dir.
@@ -336,6 +382,7 @@ impl MetaPackage {
         let pkg = Self {
             control,
             data_files,
+            maintainer_scripts: Vec::new(),
         };
         pkg.validate()?;
         Ok(pkg)
@@ -370,6 +417,7 @@ pub fn equivs_build(control_text: &str) -> Result<Vec<u8>, EquivError> {
     let pkg = MetaPackage {
         control,
         data_files: Vec::new(),
+        maintainer_scripts: Vec::new(),
     };
     pkg.validate()?;
     pkg.build()
@@ -447,7 +495,49 @@ mod tests {
         let pkg = MetaPackage {
             control: c,
             data_files: vec![],
+            maintainer_scripts: vec![],
         };
         assert_eq!(pkg.filename(), "mymetapkg_1.0-1_all.deb");
+    }
+
+    #[test]
+    fn multi_arch_validation_accepts_valid_and_rejects_invalid_aaa() {
+        // Arrange
+        assert!(valid_multi_arch("foreign"));
+        assert!(valid_multi_arch("same"));
+        assert!(valid_multi_arch("allowed"));
+        assert!(valid_multi_arch("no"));
+        assert!(!valid_multi_arch("bogus"));
+
+        let bad_ctrl = format!("{CTRL}Multi-Arch: bogus\n");
+        let pkg = MetaPackage {
+            control: parse_control(&bad_ctrl).unwrap(),
+            data_files: vec![],
+            maintainer_scripts: vec![],
+        };
+
+        // Act & Assert
+        assert!(matches!(pkg.validate(), Err(EquivError::InvalidField(_))));
+    }
+
+    #[test]
+    fn maintainer_scripts_reject_unknown_and_embed_in_deb_aaa() {
+        // Arrange
+        let bad = build_deb_with_scripts(CTRL, &[], &[("evil".into(), b"echo".to_vec())]);
+        assert!(matches!(bad, Err(EquivError::InvalidField(_))));
+
+        // Act
+        let deb = build_deb_with_scripts(
+            CTRL,
+            &[],
+            &[("postinst".into(), b"#!/bin/sh\nexit 0\n".to_vec())],
+        )
+        .expect("valid deb with postinst");
+
+        // Assert
+        assert!(deb.starts_with(b"!<arch>\n"));
+        assert!(deb
+            .windows(b"control.tar.gz".len())
+            .any(|w| w == b"control.tar.gz"));
     }
 }

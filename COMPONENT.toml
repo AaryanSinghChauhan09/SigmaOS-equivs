@@ -12,5 +12,5 @@ depends_on = []
 
 [maturity]
 status = "Implemented"
-test_evidence = "cargo test; output verified with dpkg-deb -I/-c"
-next_milestone = "postinst/prerm maintainer scripts, multi-arch, xz compression"
+test_evidence = "cargo test: 8 unit tests + 2 AAA CLI integration tests (Multi-Arch validation, 0o755 maintainer scripts preinst/postinst/prerm/postrm); fmt and clippy -D warnings clean"
+next_milestone = "xz compression support and integration with SigmaOS-dpkg-buildpackage"
