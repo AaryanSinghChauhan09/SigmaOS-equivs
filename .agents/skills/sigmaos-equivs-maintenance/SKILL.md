@@ -1,6 +1,6 @@
 ---
 name: sigmaos-equivs-maintenance
-description: Maintain SigmaOS-equivs (system): equivs-style metapackage .deb builder from a control file
+description: "Maintain SigmaOS-equivs (system): equivs-style metapackage .deb builder from a control file"
 ---
 
 # SigmaOS-equivs Maintenance & Parity Skill
