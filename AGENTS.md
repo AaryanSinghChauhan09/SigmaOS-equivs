@@ -1,4 +1,4 @@
-# AGENTS.md — SigmaOS component
+# AGENTS.md — SigmaOS-equivs
 
 SigmaOS component. Automated agents must:
 - Maintain `#![forbid(unsafe_code)]`.
