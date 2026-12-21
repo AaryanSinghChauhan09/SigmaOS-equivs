@@ -42,3 +42,16 @@ SigmaOS ships two base tracks (Arch pacman / Debian trixie apt). Debian-track ob
       image, add it via `iso/debian-live` package lists or `includes.chroot`
       and verify through the `debian-installer-e2e` / `debian-live-build`
       gates rather than the Arch ISO path.
+
+<!-- sigmaos-whats-next:begin -->
+
+## What's next
+
+- **Declared maturity:** `Implemented`
+- **Next milestone:** xz compression support and integration with SigmaOS-dpkg-buildpackage
+- **Test evidence:** cargo test: 8 unit tests + 2 AAA CLI integration tests (Multi-Arch validation, 0o755 maintainer scripts preinst/postinst/prerm/postrm); fmt and clippy -D warnings clean
+- Declared next milestone: xz compression support and integration with SigmaOS-dpkg-buildpackage
+- Harden edge cases, extend differential tests against the reference behavior, and wire the component into the ISO image / dependent suites.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
+
+<!-- sigmaos-whats-next:end -->
