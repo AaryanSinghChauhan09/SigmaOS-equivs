@@ -15,7 +15,7 @@
 
 ## Contract
 
-- Provides:  sigmaos-equivs  equivs
+- Provides:  `sigmaos-equivs`, `equivs`
 - Depends on:  
 - Interconnect hook: `tools-sigmaos.sh`
 
