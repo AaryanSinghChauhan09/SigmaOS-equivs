@@ -6,7 +6,7 @@ equivs-style metapackage .deb builder from a control file
 
 SigmaOS-equivs is a SigmaOS component. **Language:** rust · **Tier:** 2 · **Stability:** beta
 
-**Provides:** `sigmaos-equivs` `equivs`
+**Provides:** `sigmaos-equivs`, `equivs`
 
 **Depends on:** (none)
 
