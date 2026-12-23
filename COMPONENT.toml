@@ -4,6 +4,7 @@ tier = 2
 stability = "beta"
 language = "rust"
 description = "equivs-style metapackage .deb builder from a control file"
+license = "GPL-3.0-or-later"
 upstream = []
 
 [contract]
