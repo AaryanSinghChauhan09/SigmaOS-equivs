@@ -89,7 +89,7 @@ Section: utils
 Priority: optional
 Depends: libc6
 Description: equivs-style metapackage .deb builder from a control file
- equivs-style metapackage .deb builder from a control file
+ SigmaOS component: equivs-style metapackage .deb builder from a control file
 CTL
 
 PKG_DESC="$(sed -n 's/^Description: //p' "${STAGE}/DEBIAN/control" | head -1)"
