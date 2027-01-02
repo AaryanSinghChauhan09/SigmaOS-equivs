@@ -1,0 +1,1 @@
+**SigmaOS-equivs** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-equivs) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-equivs/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
