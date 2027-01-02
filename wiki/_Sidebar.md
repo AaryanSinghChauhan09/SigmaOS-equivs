@@ -1,6 +1,7 @@
 ## SigmaOS-equivs
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-equivs — Development Plan
 - [equivs_Wiki](equivs_Wiki.md) — SigmaOS-equivs Component Wiki
 
 ## Fleet
